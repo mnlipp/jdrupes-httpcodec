@@ -301,7 +301,7 @@ public class HttpField<T> {
         case WWW_AUTHENTICATE:
             return Converters.CHALLENGE_LIST;
         default:
-            return Converters.STRING;
+            return Converters.UNQUOTED_STRING;
         }
     }
 
