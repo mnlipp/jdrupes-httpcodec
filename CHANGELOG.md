@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [3.2.1] - 2026-12-05
+
+### Fixed
+
+  - Use unquoted string converter for unknown headers by default
+    ([266e741](https://github.com/mnlipp/jdrupes-httpcodec/commit/266e741))
+
 ## [3.2.0] - 2026-11-13
 
 ### Added
