@@ -196,6 +196,7 @@ public class FieldParsingTests {
         HttpField<List<ParameterizedValue<Locale>>> field = hdr.findField(
             HttpField.ACCEPT_LANGUAGE, Converters.LANGUAGE_LIST).get();
         Collections.sort(field.value(), ParameterizedValue.WEIGHT_COMPARATOR);
+        @SuppressWarnings("unchecked")
         Converter<ParameterizedValue<Locale>> itemConverter
             = ((MultiValueConverter<List<ParameterizedValue<Locale>>,
                     ParameterizedValue<Locale>>) field.converter())

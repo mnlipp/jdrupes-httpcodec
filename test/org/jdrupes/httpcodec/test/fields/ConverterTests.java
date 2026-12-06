@@ -93,6 +93,41 @@ public class ConverterTests {
 
     /*
      * ============================================================
+     * UNQUOTE_ONLY - RFC 7230, Section 3.2.6 (field value)
+     * Used by: media type parameter values (MediaType, MediaRange)
+     * ============================================================
+     */
+
+    /**
+     * Test UNQUOTE_ONLY converter.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc7230#section-3.2.6">
+     * RFC 7230, Section 3.2.6</a>
+     */
+    @Test
+    public void testUnquoteOnlyRoundTrip() throws ParseException {
+        Converter<String> conv = Converters.UNQUOTE_ONLY;
+
+        // asFieldValue is a noop
+        String input = "abc";
+        assertEquals(input, conv.asFieldValue(input));
+
+        // Leading and trailing whitespace is trimmed
+        assertEquals("abc", conv.fromFieldValue("  " + input + "  "));
+
+        // Double quotes are removed
+        input = "\"abc\"";
+        assertEquals("abc", conv.fromFieldValue(input));
+        // Round trip
+        assertEquals("abc", conv.asFieldValue(conv.fromFieldValue(input)));
+
+        // Escaped quote inside a quoted string
+        input = "\"a\\\"b\"";
+        assertEquals("a\"b", conv.fromFieldValue(input));
+    }
+
+    /*
+     * ============================================================
      * STRING - RFC 7230, Section 3.2.6 (field value)
      * Used by: Warning (RFC 7234, 5.5), unknown fields
      * ============================================================
@@ -179,6 +214,80 @@ public class ConverterTests {
 
     /*
      * ============================================================
+     * QUOTED_STRING - RFC 7230, Section 3.2.6 (field value)
+     * ============================================================
+     */
+
+    /**
+     * Test QUOTED_STRING converter.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc7230#section-3.2.6">
+     * RFC 7230, Section 3.2.6</a>
+     */
+    @Test
+    public void testQuotedStringRoundTrip() throws ParseException {
+        Converter<String> conv = Converters.QUOTED_STRING;
+
+        // Output is always quoted, even for plain tokens
+        assertEquals("\"abc\"", conv.asFieldValue("abc"));
+
+        // Output escapes embedded quotes and backslashes
+        assertEquals("\"a\\\"b\\\\c\"", conv.asFieldValue("a\"b\\c"));
+
+        // Parsing removes the quotes
+        String input = "\"abc\"";
+        assertEquals("abc", conv.fromFieldValue(input));
+        // Round trip
+        assertEquals(input, conv.asFieldValue(conv.fromFieldValue(input)));
+
+        // Unquoted input passes through, trimmed
+        assertEquals("abc", conv.fromFieldValue("  abc  "));
+
+        // Unterminated quoted string is rejected
+        try {
+            conv.fromFieldValue("\"unterminated");
+            fail("ParseException expected");
+        } catch (ParseException e) {
+            // expected
+        }
+    }
+
+    /*
+     * ============================================================
+     * QUOTED_STRING_LIST - RFC 7230, Section 3.2.6 / Section 7
+     * ============================================================
+     */
+
+    /**
+     * Test QUOTED_STRING_LIST converter.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc7230#section-3.2.6">
+     * RFC 7230, Section 3.2.6</a>
+     * @see <a href="https://tools.ietf.org/html/rfc7230#section-7">
+     * RFC 7230, Section 7 (list extension)</a>
+     */
+    @Test
+    public void testQuotedStringListRoundTrip() throws ParseException {
+        Converter<StringList> conv = Converters.QUOTED_STRING_LIST;
+
+        // Each item is quoted and unquoted separately
+        String input = "\"a\", \"b c\"";
+        StringList parsed = conv.fromFieldValue(input);
+        assertEquals(2, parsed.size());
+        assertEquals("a", parsed.get(0));
+        assertEquals("b c", parsed.get(1));
+        // Output quotes each item
+        assertEquals(input, conv.asFieldValue(parsed));
+
+        // Single item
+        parsed = conv.fromFieldValue("\"chunked\"");
+        assertEquals(1, parsed.size());
+        assertEquals("chunked", parsed.get(0));
+        assertEquals("\"chunked\"", conv.asFieldValue(parsed));
+    }
+
+    /*
+     * ============================================================
      * LONG - RFC 7230, 3.3.2 / RFC 7234, 5.1
      * Used by: Content-Length (RFC 7230, 3.3.2),
      * Age (RFC 7234, 5.1),
@@ -217,6 +326,44 @@ public class ConverterTests {
         parsed = conv.fromFieldValue(input);
         assertEquals(1073741824L, parsed.longValue());
         assertEquals(input, conv.asFieldValue(parsed));
+    }
+
+    /*
+     * ============================================================
+     * LONG_LIST - RFC 7230, Section 7 (list extension)
+     * ============================================================
+     */
+
+    /**
+     * Test LONG_LIST converter.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc7230#section-7">
+     * RFC 7230, Section 7 (list extension)</a>
+     */
+    @Test
+    public void testLongListRoundTrip() throws ParseException {
+        Converter<List<Long>> conv = Converters.LONG_LIST;
+
+        String input = "1, 2, 3";
+        List<Long> parsed = conv.fromFieldValue(input);
+        assertEquals(3, parsed.size());
+        assertEquals(1L, parsed.get(0).longValue());
+        assertEquals(2L, parsed.get(1).longValue());
+        assertEquals(3L, parsed.get(2).longValue());
+        assertEquals(input, conv.asFieldValue(parsed));
+
+        // Single item
+        parsed = conv.fromFieldValue("42");
+        assertEquals(1, parsed.size());
+        assertEquals("42", conv.asFieldValue(parsed));
+
+        // Non-numeric item is rejected
+        try {
+            conv.fromFieldValue("1, abc");
+            fail("ParseException expected");
+        } catch (ParseException e) {
+            // expected
+        }
     }
 
     /*
@@ -293,6 +440,79 @@ public class ConverterTests {
         assertNotNull(parsed);
         // Output is always RFC 1123 (single-digit day not zero-padded)
         assertEquals("Sun, 6 Nov 1994 08:49:37 GMT", conv.asFieldValue(parsed));
+    }
+
+    /*
+     * ============================================================
+     * LAX_DATE_TIME - RFC 9110, Section 5.6.7
+     * Used by: Date (RFC 7231, 7.1.1.2)
+     * ============================================================
+     */
+
+    /**
+     * Test LAX_DATE_TIME converter with a valid date.
+     *
+     * @see <a href="https://www.rfc-editor.org/rfc/rfc9110.html#name-date">
+     * RFC 9110, Section 5.6.7 (Date)</a>
+     * @see <a href="https://tools.ietf.org/html/rfc7231#section-7.1.1.2">
+     * RFC 7231, Section 7.1.1.2 (Date)</a>
+     */
+    @Test
+    public void testLaxDateTimeValid() throws ParseException {
+        Converter<Instant> conv = Converters.LAX_DATE_TIME;
+        Converter<Instant> strict = Converters.DATE_TIME;
+
+        // A valid date is parsed the same way as by DATE_TIME
+        String input = "Sun, 06 Nov 1994 08:49:37 GMT";
+        Instant parsed = conv.fromFieldValue(input);
+        assertEquals(strict.fromFieldValue(input), parsed);
+        // Output is always RFC 1123 (single-digit day not zero-padded)
+        assertEquals("Sun, 6 Nov 1994 08:49:37 GMT",
+            conv.asFieldValue(parsed));
+    }
+
+    /**
+     * Test LAX_DATE_TIME converter with an invalid date. The
+     * converter must not throw, but return the current time instead.
+     *
+     * @see <a href="https://www.rfc-editor.org/rfc/rfc9110.html#name-date">
+     * RFC 9110, Section 5.6.7 (Date)</a>
+     */
+    @Test
+    public void testLaxDateTimeInvalid() throws ParseException {
+        Converter<Instant> conv = Converters.LAX_DATE_TIME;
+
+        Instant before = Instant.now();
+        Instant parsed = conv.fromFieldValue("not a date");
+        Instant after = Instant.now();
+        // The result is the current time, i.e. it lies within
+        // [before, after]
+        assertFalse(parsed.isBefore(before));
+        assertFalse(parsed.isAfter(after));
+        // Output is an RFC 1123 date
+        String output = conv.asFieldValue(parsed);
+        assertNotNull(output);
+        assertTrue(output.contains("GMT"));
+    }
+
+    /**
+     * Test that the Date header field uses the LAX_DATE_TIME
+     * converter.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc7231#section-7.1.1.2">
+     * RFC 7231, Section 7.1.1.2 (Date)</a>
+     */
+    @Test
+    public void testHttpFieldDateLaxRoundTrip() throws ParseException {
+        // The Date header field uses the lax converter
+        assertSame(Converters.LAX_DATE_TIME,
+            HttpField.lookupConverter(HttpField.DATE));
+
+        String header = "Date: Sun, 06 Nov 1994 08:49:37 GMT";
+        HttpField<Instant> field = new HttpField<>(header,
+            Converters.LAX_DATE_TIME);
+        assertEquals(HttpField.DATE, field.name());
+        assertEquals("Sun, 6 Nov 1994 08:49:37 GMT", field.asFieldValue());
     }
 
     /*
@@ -1002,6 +1222,87 @@ public class ConverterTests {
         String output = conv.asFieldValue(parsed);
         assertNotNull(output);
         assertTrue(output.contains("name1=value1"));
+    }
+
+    /*
+     * ============================================================
+     * Error handling
+     * Converters reject malformed input with a ParseException
+     * ============================================================
+     */
+
+    /**
+     * Test that DATE_TIME rejects malformed input.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc7231#section-7.1.1.2">
+     * RFC 7231, Section 7.1.1.2 (Date)</a>
+     */
+    @Test
+    public void testDateTimeInvalidInput() {
+        Converter<Instant> conv = Converters.DATE_TIME;
+
+        try {
+            conv.fromFieldValue("not a date");
+            fail("ParseException expected");
+        } catch (ParseException e) {
+            // expected
+        }
+    }
+
+    /**
+     * Test that LONG rejects malformed input.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc7230#section-3.3.2">
+     * RFC 7230, Section 3.3.2 (Content-Length)</a>
+     */
+    @Test
+    public void testLongInvalidInput() {
+        Converter<Long> conv = Converters.LONG;
+
+        try {
+            conv.fromFieldValue("42x");
+            fail("ParseException expected");
+        } catch (ParseException e) {
+            // expected
+        }
+    }
+
+    /**
+     * Test that URI_CONV rejects malformed input.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc7231#section-3.1.4.2">
+     * RFC 7231, Section 3.1.4.2 (Content-Location)</a>
+     */
+    @Test
+    public void testUriInvalidInput() {
+        Converter<URI> conv = Converters.URI_CONV;
+
+        // Illegal character (space) in the path
+        try {
+            conv.fromFieldValue("http://example.org/a b");
+            fail("ParseException expected");
+        } catch (ParseException e) {
+            // expected
+        }
+    }
+
+    /**
+     * Test that SET_COOKIE does not support asFieldValue, because
+     * each cookie is represented by a separate header field.
+     *
+     * @see <a href="https://tools.ietf.org/html/rfc6265#section-4.1.1">
+     * RFC 6265, Section 4.1.1 (Set-Cookie)</a>
+     */
+    @Test
+    public void testSetCookieAsFieldValueUnsupported() {
+        Converter<CookieList> conv = Converters.SET_COOKIE;
+
+        try {
+            conv.asFieldValue(new CookieList());
+            fail("UnsupportedOperationException expected");
+        } catch (UnsupportedOperationException e) {
+            // expected
+        }
     }
 
     /*
